@@ -1,0 +1,48 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Jalan otomatis tiap 3 hari sekali (tanggal 1, 4, 7, ..., 31) pukul 01.00 UTC / 08.00 WIB
+    - cron: '0 1 */3 * *'
+  workflow_dispatch: # Tombol uji manual di tab Actions
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping database Supabase agar tetap aktif
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_TABLE: ${{ secrets.SUPABASE_TABLE }}
+        run: |
+          URL="${SUPABASE_URL%/}"
+          TABLE="${SUPABASE_TABLE:-transaksi}"
+
+          if [ -z "$URL" ] || [ -z "$SUPABASE_KEY" ]; then
+            echo "Secret SUPABASE_URL atau SUPABASE_KEY belum diisi."
+            exit 1
+          fi
+
+          # Kompatibel untuk kunci baru (sb_publishable_...) maupun kunci lama (eyJ...)
+          AUTH_HEADER=()
+          if [[ "$SUPABASE_KEY" == eyJ* ]]; then
+            AUTH_HEADER=(-H "Authorization: Bearer ${SUPABASE_KEY}")
+          fi
+
+          STATUS=$(curl -sS -o /tmp/resp.txt -w "%{http_code}" \
+            "${URL}/rest/v1/${TABLE}?select=*&limit=1" \
+            -H "apikey: ${SUPABASE_KEY}" \
+            "${AUTH_HEADER[@]}" \
+            -H "Accept: application/json")
+
+          echo "HTTP Status: $STATUS"
+
+          if [ "$STATUS" -ge 200 ] && [ "$STATUS" -lt 300 ]; then
+            echo "Berhasil: Supabase merespons normal dan aktivitas tercatat."
+          else
+            echo "Gagal ping Supabase:"
+            cat /tmp/resp.txt 2>/dev/null
+            echo ""
+            exit 1
+          fi
